@@ -209,7 +209,7 @@ function popularSelect(selectId, itens, labelTodos = 'TODAS AS ÁREAS') {
 // GERAR QR CODE
 // ============================================================
 function gerarQRCode(qrId) {
-    const url = 'https://DMOS15.github.io/ptw-matriz/';
+    const url = window.PTW_CONFIG?.publicUrl || 'https://ptw-matriz.vercel.app/';
     const qrApi = `https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(url)}`;
     const qrImg = document.getElementById(qrId);
     if (qrImg) {
@@ -1100,17 +1100,15 @@ async function obterPTWDoPortal() {
         const resposta = await fetch(`${PORTAL_DADOS_URL}?v=${Date.now()}`, { cache: 'no-store' });
         if (!resposta.ok) throw new Error(resposta.status);
         const linhas = await resposta.json();
-        const ptw = {};
         let atualizadoEm = '';
-        linhas.forEach(l => {
+        const ptw = linhas.filter(l => {
             atualizadoEm = l.ULTIMA_ATUALIZACAO_FORMATADA || atualizadoEm;
-            if (/^PTW$/i.test(String(l.TREINAMENTO || '').trim())) {
-                ptw[normalizarNome(l.COLABORADOR_EXIBICAO)] = {
-                    status: l.STATUS, treinado_em: l.TREINADO_EM, vence_em: l.VENCE_EM, idfixo: l.IDFIXO
-                };
-            }
-        });
-        if (Object.keys(ptw).length < 20) throw new Error('dados do portal incompletos');
+            return /^PTW$/i.test(String(l.TREINAMENTO || '').trim());
+        }).map(l => ({
+            idfixo: l.IDFIXO, nome: l.COLABORADOR_EXIBICAO, cargo: l.CARGO, area: l.AREA, coordenador: l.COORDENADOR,
+            status: l.STATUS, treinado_em: l.TREINADO_EM, vence_em: l.VENCE_EM
+        }));
+        if (ptw.length < 20) throw new Error('dados do portal incompletos');
         const pacote = { ptw, atualizadoEm, salvoEm: new Date().toISOString() };
         try { localStorage.setItem(PORTAL_CACHE_KEY, JSON.stringify(pacote)); } catch {}
         return { ...pacote, origem: 'portal' };
@@ -1118,25 +1116,46 @@ async function obterPTWDoPortal() {
         console.warn('[PTW] Portal indisponível, usando último dado salvo:', erro);
         try {
             const salvo = JSON.parse(localStorage.getItem(PORTAL_CACHE_KEY) || 'null');
-            if (salvo) return { ...salvo, origem: 'cache' };
+            if (salvo && Array.isArray(salvo.ptw)) return { ...salvo, origem: 'cache' };
         } catch {}
         return null;
     }
 }
 
+// Quem entra na matriz: todo colaborador ativo do portal com linha de PTW,
+// exceto Hirenow, estagiários e aprendizes (mesma regra usada antes na planilha).
+const CARGOS_FORA_DA_MATRIZ = /HIRENOW|ESTAGIARIO|ESTAGIÁRIO|APRENDIZ/i;
+
 async function carregarSolicitantes() {
     const [base, portal] = await Promise.all([carregarJSON('solicitantes.json'), obterPTWDoPortal()]);
-    const resumo = { portal: 0, semPortal: 0, origem: portal?.origem || 'arquivo', atualizadoEm: portal?.atualizadoEm || '' };
-    const dados = (base || []).map(item => {
-        if (!portal) return item;
-        const chave = chavesPortal(item.nome).find(k => portal.ptw[k]);
-        if (!chave) { resumo.semPortal++; return { ...item, fonte: 'arquivo' }; }
-        resumo.portal++;
-        const p = portal.ptw[chave];
-        return { ...item, status: p.status, treinado_em: p.treinado_em, vence_em: p.vence_em, idfixo: p.idfixo, fonte: 'portal' };
-    });
-    window.__resumoFonte = resumo;
-    mostrarFonteDados(resumo);
+    const arquivo = Array.isArray(base) ? base : [];
+    const areasPadrao = arquivo.find(i => (i.areas || []).length)?.areas || [];
+    if (!portal) {
+        window.__resumoFonte = { origem: 'arquivo', total: arquivo.length, atualizadoEm: '' };
+        mostrarFonteDados(window.__resumoFonte);
+        return arquivo;
+    }
+    // Enriquece com o nome completo do arquivo local. O cruzamento exige mesmo nome E mesma área,
+    // para não confundir homônimos (ex.: dois "Lucas Lourenço Ferreira" em áreas diferentes).
+    const porChave = {};
+    arquivo.forEach(i => chavesPortal(i.nome).forEach(k => { (porChave[k] = porChave[k] || []).push(i); }));
+    const achar = p => (porChave[normalizarNome(p.nome)] || []).find(i => normalizarNome(i.area) === normalizarNome(p.area)) || null;
+    const dados = portal.ptw
+        .filter(p => !CARGOS_FORA_DA_MATRIZ.test(p.cargo || ''))
+        .map(p => {
+            const antigo = achar(p);
+            return {
+                nome: antigo?.nome || String(p.nome || '').toUpperCase(),
+                cargo: p.cargo || antigo?.cargo || '',
+                area: p.area || antigo?.area || '',
+                status: p.status, treinado_em: p.treinado_em, vence_em: p.vence_em,
+                instrutor: antigo?.instrutor || '', idfixo: p.idfixo,
+                areas: antigo?.areas?.length ? antigo.areas : areasPadrao
+            };
+        });
+    const pendentes = dados.filter(d => String(d.status).toUpperCase() === 'PENDENTE').length;
+    window.__resumoFonte = { origem: portal.origem, total: dados.length, pendentes, antes: arquivo.length, atualizadoEm: portal.atualizadoEm };
+    mostrarFonteDados(window.__resumoFonte);
     return dados;
 }
 
@@ -1148,11 +1167,17 @@ function mostrarFonteDados(r) {
     caixa.className = 'fonte-dados';
     const link = `<a href="${PORTAL_URL}" target="_blank" rel="noopener">Portal SHECard</a>`;
     if (r.origem === 'portal') {
-        caixa.innerHTML = `<span class="ponto ok"></span><span>Treinamento de PTW lido do ${link}${r.atualizadoEm ? ` · atualizado em ${esc(r.atualizadoEm)}` : ''} · ${r.portal} de ${r.portal + r.semPortal} pessoas conferidas</span>`;
+        caixa.innerHTML = `<span class="ponto ok"></span><span>Lista e treinamento de PTW lidos ao vivo do ${link}${r.atualizadoEm ? ` · dados de ${esc(r.atualizadoEm)}` : ''} · ${r.total} colaboradores${r.pendentes ? `, ${r.pendentes} com PTW pendente` : ''}</span>`;
     } else if (r.origem === 'cache') {
         caixa.innerHTML = `<span class="ponto alerta"></span><span>${link} indisponível agora. Mostrando o último dado salvo${r.atualizadoEm ? ` (${esc(r.atualizadoEm)})` : ''}.</span>`;
     } else {
-        caixa.innerHTML = `<span class="ponto alerta"></span><span>${link} indisponível. Mostrando os dados do arquivo local da matriz.</span>`;
+        caixa.innerHTML = `<span class="ponto alerta"></span><span>${link} indisponível. Mostrando os dados do arquivo local da matriz (podem estar desatualizados).</span>`;
     }
     alvo.parentNode.insertBefore(caixa, document.getElementById('toolbarSolicitantes') || alvo);
 }
+
+// Ao voltar para a aba depois de alguns minutos, recarrega para trazer o dado mais novo do portal
+let ultimaCarga = Date.now();
+document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && Date.now() - ultimaCarga > 5 * 60 * 1000) window.location.reload();
+});
