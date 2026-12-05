@@ -79,6 +79,16 @@ async function carregarJSON(arquivo) {
     }
 }
 
+// Responsáveis: lista da API (planilha + cadastros do site); sem API, usa o arquivo publicado
+async function carregarResponsaveis() {
+    try {
+        return await lerRespostaJSON(await fetch(`${API_URL}/responsaveis`, { cache: 'no-store' }));
+    } catch (erro) {
+        console.warn('[PTW] API de responsáveis indisponível, usando o arquivo:', erro);
+        return carregarJSON('responsaveis.json');
+    }
+}
+
 // ============================================================
 // ATUALIZAR DATA DO HISTÓRICO DE DOCUMENTAÇÃO
 // ============================================================
@@ -285,7 +295,7 @@ function carregarResumoHome() {
     if (!document.getElementById('homeSolicitantesTotal')) return;
     Promise.all([
         carregarSolicitantes(),
-        carregarJSON('responsaveis.json'),
+        carregarResponsaveis(),
         carregarJSON('supervisores_altura.json'),
         carregarJSON('supervisores_quente.json'),
         carregarJSON('supervisores_confinado.json')
@@ -402,7 +412,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // PÁGINA: RESPONSÁVEIS POR ÁREA
     // ============================================================
     if (document.getElementById('tabela-responsaveis')) {
-        carregarJSON('responsaveis.json').then(dados => {
+        carregarResponsaveis().then(dados => {
             if (!dados || dados.length === 0) {
                 document.getElementById('tabela-responsaveis').innerHTML = 
                     '<tr><td colspan="3" style="text-align:center;padding:30px;color:#a04830;">Nenhum responsável encontrado.</td></tr>';

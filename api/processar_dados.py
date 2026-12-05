@@ -13,7 +13,7 @@ from flask_cors import CORS
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.environ.get('PTW_DATA_DIR', Path(tempfile.gettempdir()) / 'ptw_dados'))
-PIN_ADMIN = os.environ.get('PTW_ADMIN_PIN', 'JDEPIU')
+PIN_ADMIN = os.environ.get('PTW_ADMIN_PIN', '')
 MAX_ATTEMPTS = 3
 BLOCK_MINUTES = 5
 LOGIN_FAILURES = {}
@@ -27,7 +27,8 @@ CURRENT_UPLOAD_PATHS = {
     'responsaveis': 'dados/uploads/responsaveis_supervisores_atual.xlsx',
     'supervisores': 'dados/uploads/responsaveis_supervisores_atual.xlsx'
 }
-TOKEN_SECRET = os.environ.get('PTW_TOKEN_SECRET', 'ptw-development-secret-change-me')
+TOKEN_SECRET = os.environ.get('PTW_TOKEN_SECRET', '')
+TOKEN_VALIDADE_SEGUNDOS = 8 * 60 * 60
 JSON_FILES = (
     'solicitantes.json',
     'responsaveis.json',
@@ -37,9 +38,10 @@ JSON_FILES = (
 )
 
 try:
-    from api import conversor
+    from api import conversor, gestao
 except ImportError:
     import conversor
+    import gestao
 
 app = Flask(__name__)
 CORS(app)
@@ -51,10 +53,13 @@ def _json_error(message, status=400):
 
 def _token_ok():
     token = request.headers.get('X-Admin-Token', '')
+    if not TOKEN_SECRET:
+        return False
     try:
         issued, signature = token.rsplit('.', 1)
         expected = hmac.new(TOKEN_SECRET.encode(), issued.encode(), hashlib.sha256).hexdigest()
-        return hmac.compare_digest(signature, expected)
+        age = datetime.now().timestamp() - int(issued.split('.', 1)[0])
+        return hmac.compare_digest(signature.encode(), expected.encode()) and 0 <= age <= TOKEN_VALIDADE_SEGUNDOS
     except ValueError:
         return False
 
@@ -301,6 +306,8 @@ def status():
 
 @app.route('/api/admin/login', methods=['POST'])
 def login():
+    if not PIN_ADMIN or not TOKEN_SECRET:
+        return _json_error('Configure PTW_ADMIN_PIN e PTW_TOKEN_SECRET na Vercel.', 503)
     address = request.remote_addr or 'unknown'
     now = datetime.now()
     state = LOGIN_FAILURES.get(address, {'attempts': 0, 'blocked_until': None})
@@ -359,5 +366,18 @@ def uploads_atuais():
         return _json_error('Acesso administrativo necessário.', 401)
     return jsonify(_load_upload_metadata())
 
+
+def _json_publicado(nome):
+    """JSON mais recente no GitHub (logo após um upload de Excel); None usa o arquivo do deploy."""
+    try:
+        repository, branch = _github_repository()
+        if repository:
+            return json.loads(repository.get_contents(f'dados/{nome}', ref=branch).decoded_content.decode('utf-8'))
+    except Exception:
+        pass
+    return None
+
+
+app.register_blueprint(gestao.criar_blueprint(_token_ok, _json_publicado))
 
 handler = app
