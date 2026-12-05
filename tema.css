@@ -84,3 +84,11 @@ dialog.janela h2 { margin-top: 0; }
 .busca-admin { margin: 18px 0 12px; }
 .busca-admin small { color: #8C7454; }
 .formulario + .busca-admin { margin-top: 22px; }
+.acoes .btn-secundario { border: 1px solid #D3BA91; background: #fffdfa; color: #3F3A31; }
+.container > footer:not(.corporate-footer) { flex-direction: row; }
+.container > footer:not(.corporate-footer) .logo-footer { background: transparent; padding: 0; max-height: 44px; width: auto; }
+@media (max-width: 760px) {
+  .container > footer:not(.corporate-footer) { flex-direction: column; align-items: stretch; }
+  .container > footer:not(.corporate-footer) .footer-left { flex: 0 0 auto; }
+  .container > footer:not(.corporate-footer) .footer-right { justify-content: center; }
+}
