@@ -151,9 +151,7 @@ async function atualizarData() {
 // BOTÃO ATUALIZAR
 // ============================================================
 function atualizarDados() {
-    if (confirm('Recarregar os dados dos arquivos JSON?')) {
-        window.location.reload();
-    }
+    window.location.reload();
 }
 
 // ============================================================
@@ -217,6 +215,12 @@ function gerarQRCode(qrId) {
     if (qrImg) {
         qrImg.src = qrApi;
         qrImg.alt = 'QR Code';
+        qrImg.onerror = () => {
+            const aviso = document.createElement('span');
+            aviso.className = 'qr-fallback';
+            aviso.textContent = url;
+            qrImg.replaceWith(aviso);
+        };
     }
 }
 
@@ -248,11 +252,22 @@ async function baixarQRCode(qrId) {
 
 function definirTexto(id, valor) {
     const elemento = document.getElementById(id);
-    if (elemento) elemento.textContent = valor;
+    if (!elemento) return;
+    const alvo = Number(valor);
+    if (!Number.isFinite(alvo) || typeof valor === 'string' && valor.trim() === '' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        elemento.textContent = valor;
+        return;
+    }
+    const inicio = performance.now(), duracao = 900;
+    (function passo(agora) {
+        const t = Math.min((agora - inicio) / duracao, 1);
+        elemento.textContent = Math.round(alvo * (1 - Math.pow(1 - t, 3)));
+        if (t < 1) requestAnimationFrame(passo);
+    })(inicio);
 }
 
 function atualizarResumoSolicitantes(dados, prefixo = '') {
-    const validos = dados.filter(item => ['NO PRAZO', 'APROVADO'].includes(item.status)).length;
+    const validos = dados.filter(item => infoStatus(item).classe !== 'venc').length;
     const areas = new Set(dados.flatMap(item => item.areas || []));
     definirTexto(`${prefixo}SolicitantesTotal`, dados.length);
     definirTexto(`${prefixo}SolicitantesValidos`, validos);
@@ -269,7 +284,7 @@ function atualizarResumoResponsaveis(dados, prefixo = '') {
 function carregarResumoHome() {
     if (!document.getElementById('homeSolicitantesTotal')) return;
     Promise.all([
-        carregarJSON('solicitantes.json'),
+        carregarSolicitantes(),
         carregarJSON('responsaveis.json'),
         carregarJSON('supervisores_altura.json'),
         carregarJSON('supervisores_quente.json'),
@@ -302,10 +317,10 @@ document.addEventListener('DOMContentLoaded', () => {
     // PÁGINA: SOLICITANTES
     // ============================================================
     if (document.getElementById('tabela-solicitantes')) {
-        carregarJSON('solicitantes.json').then(dados => {
+        carregarSolicitantes().then(dados => {
             if (!dados || dados.length === 0) {
                 document.getElementById('tabela-solicitantes').innerHTML = 
-                    '<tr><td colspan="7" style="text-align:center;padding:30px;color:#e74c3c;">Nenhum solicitante encontrado.</td></tr>';
+                    '<tr><td colspan="7" style="text-align:center;padding:30px;color:#a04830;">Nenhum solicitante encontrado.</td></tr>';
                 return;
             }
 
@@ -345,24 +360,29 @@ document.addEventListener('DOMContentLoaded', () => {
                     );
                 }
 
+                if (window.__statusFiltro && window.__statusFiltro !== 'todos') {
+                    filtrados = filtrados.filter(item => infoStatus(item).classe === window.__statusFiltro);
+                }
+                window.__ultimosFiltrados = filtrados;
+
                 const tbody = document.getElementById('tabela-solicitantes');
                 tbody.innerHTML = '';
 
                 if (filtrados.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:30px;color:#7f8c8d;">Nenhum resultado encontrado</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:30px;color:#8c7454;">Nenhum resultado encontrado</td></tr>';
                     return;
                 }
 
                 filtrados.forEach(item => {
-                    const statusClass = ['NO PRAZO', 'APROVADO'].includes(item.status) ? 'status-valido' : 'status-vencido';
+                    const st = infoStatus(item);
                     const tr = document.createElement('tr');
                     tr.innerHTML = `
-                        <td data-label="Nome"><strong>${item.nome || '-'}</strong></td>
-                        <td data-label="Cargo">${item.cargo || '-'}</td>
-                        <td data-label="Área">${item.area || '-'}</td>
-                        <td data-label="Status"><span class="${statusClass}">${item.status || '-'}</span></td>
-                        <td data-label="Vence em">${item.vence_em || '-'}</td>
-                        <td data-label="Áreas que pode solicitar"><div class="areas-lista">${(item.areas || []).map(a => `<span>${a}</span>`).join(' ')}</div></td>
+                        <td data-label="Nome"><span class="inicial" aria-hidden="true">${iniciais(item.nome)}</span><strong>${esc(item.nome) || '-'}</strong></td>
+                        <td data-label="Cargo">${esc(item.cargo) || '-'}</td>
+                        <td data-label="Área">${esc(item.area) || '-'}</td>
+                        <td data-label="Status"><span class="badge-status ${st.classe}">${st.rotulo}</span></td>
+                        <td data-label="Vence em" data-sort="${st.ordem}">${esc(item.vence_em) || '-'}<span class="dias-restantes">${st.detalhe}</span></td>
+                        <td data-label="Áreas que pode solicitar">${areasResumo(item.areas)}</td>
                     `;
                     tbody.appendChild(tr);
                 });
@@ -370,6 +390,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 document.getElementById('contador-solicitantes').textContent = `${filtrados.length} registros`;
             }
 
+            criarBarraSolicitantes(dados, renderizarSolicitantes);
             inputNome.addEventListener('input', renderizarSolicitantes);
             selectArea.addEventListener('change', renderizarSolicitantes);
             selectCargo.addEventListener('change', renderizarSolicitantes);
@@ -384,7 +405,7 @@ document.addEventListener('DOMContentLoaded', () => {
         carregarJSON('responsaveis.json').then(dados => {
             if (!dados || dados.length === 0) {
                 document.getElementById('tabela-responsaveis').innerHTML = 
-                    '<tr><td colspan="3" style="text-align:center;padding:30px;color:#e74c3c;">Nenhum responsável encontrado.</td></tr>';
+                    '<tr><td colspan="3" style="text-align:center;padding:30px;color:#a04830;">Nenhum responsável encontrado.</td></tr>';
                 return;
             }
 
@@ -434,20 +455,21 @@ document.addEventListener('DOMContentLoaded', () => {
                     });
                 }
 
+                window.__ultimosFiltrados = filtrados;
                 const tbody = document.getElementById('tabela-responsaveis');
                 tbody.innerHTML = '';
 
                 if (filtrados.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:30px;color:#7f8c8d;">Nenhum resultado encontrado</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:30px;color:#8c7454;">Nenhum resultado encontrado</td></tr>';
                     return;
                 }
 
                 filtrados.forEach(item => {
                     const tr = document.createElement('tr');
                     tr.innerHTML = `
-                        <td data-label="Nome"><strong>${item.nome || '-'}</strong></td>
-                        <td data-label="Cargo">${item.cargo || '-'}</td>
-                        <td data-label="Áreas responsáveis"><div class="areas-lista">${(item.areas || []).map(a => `<span>${a}</span>`).join(' ')}</div></td>
+                        <td data-label="Nome"><span class="inicial" aria-hidden="true">${iniciais(item.nome)}</span><strong>${esc(item.nome) || '-'}</strong></td>
+                        <td data-label="Cargo">${esc(item.cargo) || '-'}</td>
+                        <td data-label="Áreas responsáveis">${areasResumo(item.areas)}</td>
                     `;
                     tbody.appendChild(tr);
                 });
@@ -490,7 +512,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 const selectArea = document.getElementById('filtroAreaSupervisores');
 
                 if (!dados || dados.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:30px;color:#e74c3c;">Nenhum supervisor encontrado.</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:30px;color:#a04830;">Nenhum supervisor encontrado.</td></tr>';
                     return;
                 }
 
@@ -514,19 +536,20 @@ document.addEventListener('DOMContentLoaded', () => {
                         });
                     }
 
+                    window.__ultimosFiltrados = filtrados;
                     tbody.innerHTML = '';
 
                     if (filtrados.length === 0) {
-                        tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:30px;color:#7f8c8d;">Nenhum resultado encontrado</td></tr>';
+                        tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:30px;color:#8c7454;">Nenhum resultado encontrado</td></tr>';
                         return;
                     }
 
                     filtrados.forEach(item => {
                         const tr = document.createElement('tr');
                         tr.innerHTML = `
-                            <td data-label="Nome"><strong>${item.nome || '-'}</strong></td>
-                            <td data-label="Cargo">${item.cargo || '-'}</td>
-                            <td data-label="Áreas que supervisiona"><div class="areas-lista">${(item.areas || []).map(a => `<span>${a}</span>`).join(' ')}</div></td>
+                            <td data-label="Nome"><span class="inicial" aria-hidden="true">${iniciais(item.nome)}</span><strong>${esc(item.nome) || '-'}</strong></td>
+                            <td data-label="Cargo">${esc(item.cargo) || '-'}</td>
+                            <td data-label="Áreas que supervisiona">${areasResumo(item.areas)}</td>
                         `;
                         tbody.appendChild(tr);
                     });
@@ -894,4 +917,242 @@ async function carregarUploadsAtuais() {
     } catch (erro) {
         console.error('[PTW] Não foi possível carregar metadados dos uploads:', erro);
     }
+}
+
+// ============================================================
+// MELHORIAS v6: utilidades, filtros por status, ordenação, CSV
+// ============================================================
+function esc(valor) {
+    return String(valor ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function iniciais(nome) {
+    const p = String(nome || '').trim().split(/\s+/).filter(Boolean);
+    if (!p.length) return '?';
+    return esc((p[0][0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase());
+}
+
+function areasResumo(areas, limite = 3) {
+    areas = areas || [];
+    if (!areas.length) return '<span class="areas-resumo"><span class="total">Nenhuma área</span></span>';
+    const chip = a => `<span>${esc(a)}</span>`;
+    const visiveis = areas.slice(0, limite).map(chip).join('');
+    if (areas.length <= limite) return `<div class="areas-resumo areas-lista">${visiveis}</div>`;
+    const ocultas = areas.slice(limite).map(chip).join('');
+    return `<div class="areas-resumo areas-lista">${visiveis}<span class="ocultas" hidden>${ocultas}</span>` +
+        `<button type="button" class="mais" data-total="${areas.length}" data-limite="${limite}" aria-expanded="false">+${areas.length - limite}</button>` +
+        `<span class="total">${areas.length} áreas</span></div>`;
+}
+
+function parseDataBR(texto) {
+    const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(String(texto || '').trim());
+    return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null;
+}
+
+function infoStatus(item) {
+    const valido = ['NO PRAZO', 'APROVADO'].includes(item.status);
+    if (String(item.status).toUpperCase() === 'PENDENTE') {
+        return { classe: 'venc', rotulo: 'PTW pendente', ordem: 0, detalhe: 'sem treinamento de PTW' };
+    }
+    const venc = parseDataBR(item.vence_em);
+    let dias = null;
+    if (venc) {
+        const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+        dias = Math.round((venc - hoje) / 86400000);
+    }
+    const ordem = venc ? venc.getTime() : 0;
+    if (!valido || (dias !== null && dias < 0)) {
+        return { classe: 'venc', rotulo: 'Vencido', ordem, detalhe: dias !== null && dias < 0 ? `há ${-dias} dias` : '' };
+    }
+    if (dias !== null && dias <= 60) {
+        return { classe: 'alerta', rotulo: 'Vence em breve', ordem, detalhe: `em ${dias} dias` };
+    }
+    return { classe: 'ok', rotulo: 'No prazo', ordem, detalhe: dias !== null ? `em ${dias} dias` : '' };
+}
+
+function criarBarraSolicitantes(dados, renderizar) {
+    const alvo = document.querySelector('.tabela-container');
+    if (!alvo || document.getElementById('toolbarSolicitantes')) return;
+    const cont = { todos: dados.length, ok: 0, alerta: 0, venc: 0 };
+    dados.forEach(d => cont[infoStatus(d).classe]++);
+    window.__statusFiltro = 'todos';
+    const barra = document.createElement('div');
+    barra.id = 'toolbarSolicitantes';
+    barra.className = 'toolbar-lista';
+    const defs = [['todos', 'Todos'], ['ok', 'No prazo'], ['alerta', 'Vencem em até 60 dias'], ['venc', 'Vencidos']];
+    barra.innerHTML = defs.map(([k, r]) => `<button type="button" class="chip-filtro${k === 'todos' ? ' ativo' : ''}" data-status="${k}">${r}<span class="n">${cont[k]}</span></button>`).join('') +
+        '<span class="espaco"></span><button type="button" class="btn-exportar" data-exportar>Exportar CSV</button>';
+    alvo.parentNode.insertBefore(barra, alvo);
+    barra.addEventListener('click', e => {
+        const b = e.target.closest('.chip-filtro');
+        if (!b) return;
+        barra.querySelectorAll('.chip-filtro').forEach(x => x.classList.toggle('ativo', x === b));
+        window.__statusFiltro = b.dataset.status;
+        renderizar();
+    });
+}
+
+function exportarCSV() {
+    const linhas = window.__ultimosFiltrados || [];
+    if (!linhas.length) return;
+    const solic = !!document.getElementById('tabela-solicitantes');
+    const cab = solic ? ['Nome', 'Cargo', 'Área', 'Status', 'Vence em', 'Áreas que pode solicitar'] : ['Nome', 'Cargo', 'Áreas'];
+    const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const corpo = linhas.map(i => (solic
+        ? [i.nome, i.cargo, i.area, infoStatus(i).rotulo, i.vence_em, (i.areas || []).join(' | ')]
+        : [i.nome, i.cargo, (i.areas || []).join(' | ')]).map(q).join(';'));
+    const csv = '\ufeff' + [cab.map(q).join(';'), ...corpo].join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `matriz-ptw-${document.title.split(' ')[0].toLowerCase()}-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+}
+
+document.addEventListener('click', e => {
+    const mais = e.target.closest('.areas-resumo .mais');
+    if (mais) {
+        const cont = mais.closest('.areas-resumo');
+        const oculto = cont.querySelector('.ocultas');
+        const aberto = !oculto.hidden;
+        oculto.hidden = aberto;
+        mais.setAttribute('aria-expanded', String(!aberto));
+        mais.textContent = aberto ? `+${mais.dataset.total - mais.dataset.limite}` : 'ver menos';
+        return;
+    }
+    if (e.target.closest('[data-exportar]')) exportarCSV();
+    const th = e.target.closest('th.ordenavel');
+    if (th) ordenarTabela(th);
+    if (e.target.closest('.btn-topo')) window.scrollTo({ top: 0, behavior: 'smooth' });
+});
+
+function ordenarTabela(th) {
+    const tabela = th.closest('table'), tbody = tabela.tBodies[0];
+    const idx = [...th.parentNode.children].indexOf(th);
+    const asc = !th.classList.contains('asc');
+    th.parentNode.querySelectorAll('th').forEach(x => x.classList.remove('asc', 'desc'));
+    th.classList.add(asc ? 'asc' : 'desc');
+    const val = tr => {
+        const td = tr.children[idx];
+        return td?.dataset.sort !== undefined ? Number(td.dataset.sort) : (td?.textContent || '').trim().toLowerCase();
+    };
+    [...tbody.rows].filter(r => !r.classList.contains('loading-row')).sort((a, b) => {
+        const x = val(a), y = val(b);
+        const c = typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'pt-BR');
+        return asc ? c : -c;
+    }).forEach(r => tbody.appendChild(r));
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    // Cabeçalhos ordenáveis (nome, cargo, área, status, vencimento)
+    document.querySelectorAll('.tabela-dados thead th').forEach(th => {
+        if (!/áreas que/i.test(th.textContent)) th.classList.add('ordenavel');
+    });
+    // Barra de exportação nas demais listas
+    ['tabela-responsaveis', 'tabela-supervisores'].forEach(id => {
+        const t = document.getElementById(id);
+        const alvo = t && document.querySelector('.tabela-container');
+        if (alvo && !document.getElementById('toolbarExport')) {
+            const b = document.createElement('div');
+            b.id = 'toolbarExport'; b.className = 'toolbar-lista';
+            b.innerHTML = '<span class="espaco"></span><button type="button" class="btn-exportar" data-exportar>Exportar CSV</button>';
+            alvo.parentNode.insertBefore(b, alvo);
+        }
+    });
+    // Revelar ao rolar
+    const itens = document.querySelectorAll('.home-hero, .institutional-indicators, .card-menu, .stat-card, .filtros, .corporate-footer');
+    if ('IntersectionObserver' in window) {
+        const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('visible'); io.unobserve(e.target); } }), { threshold: .08 });
+        itens.forEach((el, i) => { el.classList.add('reveal'); el.style.transitionDelay = `${Math.min(i % 4, 3) * 70}ms`; io.observe(el); });
+    }
+    // Voltar ao topo
+    const topo = document.createElement('button');
+    topo.type = 'button'; topo.className = 'btn-topo'; topo.setAttribute('aria-label', 'Voltar ao topo'); topo.textContent = '↑';
+    document.body.appendChild(topo);
+    window.addEventListener('scroll', () => topo.classList.toggle('show', window.scrollY > 500), { passive: true });
+});
+
+
+// ============================================================
+// INTEGRAÇÃO COM O PORTAL SHECARD (treinamentos de PTW)
+// A matriz lê o dados.json publicado pelo portal, que já é atualizado
+// automaticamente a partir do Excel. Sem o portal, usa o último dado salvo.
+// ============================================================
+const PORTAL_URL = window.PTW_CONFIG?.portalUrl || 'https://dmos15.github.io/treinamentos-colaboradores/';
+const PORTAL_DADOS_URL = window.PTW_CONFIG?.portalDadosUrl || `${PORTAL_URL}dados.json`;
+const PORTAL_CACHE_KEY = 'ptw_portal_ptw_cache';
+// Nomes da matriz que o portal conhece de outra forma (primeiro + último nome)
+const PORTAL_EXCECOES = { 'JOAO PEDRO ALVES RODRIGUES': 'JOAO RODRIGUES' };
+
+function normalizarNome(texto) {
+    return String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+}
+
+function chavesPortal(nome) {
+    const n = normalizarNome(nome);
+    if (PORTAL_EXCECOES[n]) return [PORTAL_EXCECOES[n]];
+    const p = n.split(' ');
+    if (p.length === 1) return [p[0]];
+    return [`${p[0]} ${p[p.length - 1]}`, `${p[0]} ${p[1]} ${p[p.length - 1]}`];
+}
+
+async function obterPTWDoPortal() {
+    try {
+        const resposta = await fetch(`${PORTAL_DADOS_URL}?v=${Date.now()}`, { cache: 'no-store' });
+        if (!resposta.ok) throw new Error(resposta.status);
+        const linhas = await resposta.json();
+        const ptw = {};
+        let atualizadoEm = '';
+        linhas.forEach(l => {
+            atualizadoEm = l.ULTIMA_ATUALIZACAO_FORMATADA || atualizadoEm;
+            if (/^PTW$/i.test(String(l.TREINAMENTO || '').trim())) {
+                ptw[normalizarNome(l.COLABORADOR_EXIBICAO)] = {
+                    status: l.STATUS, treinado_em: l.TREINADO_EM, vence_em: l.VENCE_EM, idfixo: l.IDFIXO
+                };
+            }
+        });
+        if (Object.keys(ptw).length < 20) throw new Error('dados do portal incompletos');
+        const pacote = { ptw, atualizadoEm, salvoEm: new Date().toISOString() };
+        try { localStorage.setItem(PORTAL_CACHE_KEY, JSON.stringify(pacote)); } catch {}
+        return { ...pacote, origem: 'portal' };
+    } catch (erro) {
+        console.warn('[PTW] Portal indisponível, usando último dado salvo:', erro);
+        try {
+            const salvo = JSON.parse(localStorage.getItem(PORTAL_CACHE_KEY) || 'null');
+            if (salvo) return { ...salvo, origem: 'cache' };
+        } catch {}
+        return null;
+    }
+}
+
+async function carregarSolicitantes() {
+    const [base, portal] = await Promise.all([carregarJSON('solicitantes.json'), obterPTWDoPortal()]);
+    const resumo = { portal: 0, semPortal: 0, origem: portal?.origem || 'arquivo', atualizadoEm: portal?.atualizadoEm || '' };
+    const dados = (base || []).map(item => {
+        if (!portal) return item;
+        const chave = chavesPortal(item.nome).find(k => portal.ptw[k]);
+        if (!chave) { resumo.semPortal++; return { ...item, fonte: 'arquivo' }; }
+        resumo.portal++;
+        const p = portal.ptw[chave];
+        return { ...item, status: p.status, treinado_em: p.treinado_em, vence_em: p.vence_em, idfixo: p.idfixo, fonte: 'portal' };
+    });
+    window.__resumoFonte = resumo;
+    mostrarFonteDados(resumo);
+    return dados;
+}
+
+function mostrarFonteDados(r) {
+    const alvo = document.querySelector('.tabela-container');
+    if (!alvo || !document.getElementById('tabela-solicitantes') || document.getElementById('fonteDados')) return;
+    const caixa = document.createElement('div');
+    caixa.id = 'fonteDados';
+    caixa.className = 'fonte-dados';
+    const link = `<a href="${PORTAL_URL}" target="_blank" rel="noopener">Portal SHECard</a>`;
+    if (r.origem === 'portal') {
+        caixa.innerHTML = `<span class="ponto ok"></span><span>Treinamento de PTW lido do ${link}${r.atualizadoEm ? ` · atualizado em ${esc(r.atualizadoEm)}` : ''} · ${r.portal} de ${r.portal + r.semPortal} pessoas conferidas</span>`;
+    } else if (r.origem === 'cache') {
+        caixa.innerHTML = `<span class="ponto alerta"></span><span>${link} indisponível agora. Mostrando o último dado salvo${r.atualizadoEm ? ` (${esc(r.atualizadoEm)})` : ''}.</span>`;
+    } else {
+        caixa.innerHTML = `<span class="ponto alerta"></span><span>${link} indisponível. Mostrando os dados do arquivo local da matriz.</span>`;
+    }
+    alvo.parentNode.insertBefore(caixa, document.getElementById('toolbarSolicitantes') || alvo);
 }
