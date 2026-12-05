@@ -92,3 +92,4 @@ dialog.janela h2 { margin-top: 0; }
   .container > footer:not(.corporate-footer) .footer-left { flex: 0 0 auto; }
   .container > footer:not(.corporate-footer) .footer-right { justify-content: center; }
 }
+.container > header .brand-lockup { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
