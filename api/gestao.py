@@ -49,37 +49,80 @@ def agora():
     return datetime.now(FUSO)
 
 
-def _url_banco():
-    return os.environ.get('DATABASE_URL') or os.environ.get('POSTGRES_URL')
+CHAVE_ESTADO = 'ptw:gestao'
+CHAVE_TRAVA = 'ptw:gestao:trava'
+SALVAR_E_LIBERAR = ("if redis.call('get', KEYS[2]) == ARGV[2] then redis.call('set', KEYS[1], ARGV[1]) "
+                    "redis.call('del', KEYS[2]) return 1 end return 0")
+LIBERAR = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end return 0"
+
+
+def _redis_config():
+    return os.environ.get('KV_REST_API_URL'), os.environ.get('KV_REST_API_TOKEN')
+
+
+def redis(*comando):
+    """Comando na API REST do Redis (Upstash) ligado ao projeto na Vercel."""
+    url, token = _redis_config()
+    pedido = urllib.request.Request(url, data=json.dumps(comando).encode(),
+                                    headers={'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(pedido, timeout=8) as resposta:
+            return json.load(resposta)['result']
+    except Exception as falha:
+        raise Erro('Banco de dados indisponível. Tente novamente em instantes.', 503) from falha
 
 
 @contextmanager
-def banco():
-    """Postgres em produção; SQLite somente quando PTW_SQLITE é definido (testes locais)."""
-    url, arquivo = _url_banco(), os.environ.get('PTW_SQLITE')
-    if url:
-        import psycopg
-        conexao, marca = psycopg.connect(url), '%s'
-    elif arquivo:
-        conexao, marca = sqlite3.connect(arquivo), '?'
-    else:
+def banco(leitura=False):
+    """Os dados ficam em um documento no Redis, consultado com SQL em memória.
+
+    Escritas usam uma trava, para que duas pessoas não gravem por cima uma da outra.
+    Sem Redis, PTW_SQLITE permite testes locais em arquivo.
+    """
+    arquivo = os.environ.get('PTW_SQLITE')
+    usar_redis = all(_redis_config())
+    if not usar_redis and not arquivo:
         raise Erro('Banco de dados ainda não configurado.', 503)
-
-    def sql(comando, valores=()):
-        cursor = conexao.cursor()
-        cursor.execute(comando.replace('?', marca), valores)
-        if cursor.description is None:
-            return []
-        colunas = [c[0] for c in cursor.description]
-        return [dict(zip(colunas, linha)) for linha in cursor.fetchall()]
-
+    trava = None
+    if usar_redis and not leitura:
+        trava = uuid.uuid4().hex
+        for _ in range(50):
+            if redis('SET', CHAVE_TRAVA, trava, 'NX', 'PX', 15000):
+                break
+            time.sleep(0.1)
+        else:
+            raise Erro('Sistema ocupado. Tente novamente.', 503)
+    conexao = None
     try:
+        conexao = sqlite3.connect(':memory:' if usar_redis else arquivo)
+
+        def sql(comando, valores=()):
+            cursor = conexao.execute(comando, valores)
+            if cursor.description is None:
+                return []
+            colunas = [c[0] for c in cursor.description]
+            return [dict(zip(colunas, linha)) for linha in cursor.fetchall()]
+
         for comando in TABELAS:
             sql(comando)
+        if usar_redis:
+            estado = json.loads(redis('GET', CHAVE_ESTADO) or '{}')
+            for tabela, linhas in estado.items():
+                for linha in linhas:
+                    sql(f'INSERT INTO {tabela} ({", ".join(linha)}) VALUES ({", ".join("?" * len(linha))})', tuple(linha.values()))
         yield sql
         conexao.commit()
+        if trava:
+            estado = {t: sql(f'SELECT * FROM {t}') for t in ('ajustes', 'autenticadores', 'temporarios', 'eventos')}
+            estado['eventos'] = sorted(estado['eventos'], key=lambda e: e['quando'])[-1000:]
+            if not redis('EVAL', SALVAR_E_LIBERAR, 2, CHAVE_ESTADO, CHAVE_TRAVA, json.dumps(estado, ensure_ascii=False), trava):
+                raise Erro('Não foi possível gravar. Tente novamente.', 503)
+            trava = None
     finally:
-        conexao.close()
+        if conexao:
+            conexao.close()
+        if trava:
+            redis('EVAL', LIBERAR, 1, CHAVE_TRAVA, trava)
 
 
 def registrar(sql, acao, responsavel='', detalhe=''):
@@ -109,8 +152,7 @@ def conferir_codigo(chave, codigo, ativando=False):
     """Confere o código em transação própria, para que falhas e bloqueios fiquem gravados."""
     erro = None
     with banco() as sql:
-        trava = ' FOR UPDATE' if _url_banco() else ''
-        linhas = sql(f'SELECT * FROM autenticadores WHERE chave = ?{trava}', (chave,))
+        linhas = sql('SELECT * FROM autenticadores WHERE chave = ?', (chave,))
         if not linhas or (not linhas[0]['ativo'] and not ativando):
             raise Erro('Este responsável ainda não cadastrou o Authenticator. Procure o SHE.', 403)
         item, instante = linhas[0], int(time.time())
@@ -209,12 +251,12 @@ def criar_blueprint(token_ok, carregar_publicado):
 
     @bp.get('/api/responsaveis')
     def publico_responsaveis():
-        with banco() as sql:
+        with banco(leitura=True) as sql:
             return jsonify(listar_responsaveis(sql, carregar_publicado))
 
     @bp.get('/api/temporarios')
     def publico_temporarios():
-        with banco() as sql:
+        with banco(leitura=True) as sql:
             itens = sql('SELECT * FROM temporarios WHERE revogado_em IS NULL ORDER BY fim')
         campos = ('id', 'responsavel', 'chave', 'temporario', 'area', 'inicio', 'fim')
         return jsonify([{**{c: i[c] for c in campos}, 'situacao': situacao(i)} for i in itens if situacao(i) in ('ATIVA', 'AGENDADA')])
@@ -278,7 +320,7 @@ def criar_blueprint(token_ok, carregar_publicado):
     @bp.get('/api/admin/autorizacoes')
     def historico():
         exigir_admin()
-        with banco() as sql:
+        with banco(leitura=True) as sql:
             itens = sql('SELECT * FROM temporarios ORDER BY criado_em DESC')
             eventos = sql('SELECT quando, acao, responsavel, detalhe, ip FROM eventos ORDER BY quando DESC LIMIT 300')
         return jsonify({'autorizacoes': [{**i, 'situacao': situacao(i)} for i in itens], 'eventos': eventos})
