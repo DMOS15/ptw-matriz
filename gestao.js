@@ -121,6 +121,23 @@
         const form = $('formResponsavel');
         let responsaveis = [], autorizacoes = [], enrolando = '';
 
+        function desenharResponsaveis() {
+            const termo = normalizarNome($('buscaResponsavel').value);
+            const lista = responsaveis.filter(r => !termo || normalizarNome(`${r.nome} ${r.areas.join(' ')}`).includes(termo));
+            $('contadorBusca').textContent = `${lista.length} de ${responsaveis.length} responsáveis`;
+            $('listaResponsaveis').innerHTML = lista.length ? lista.map(r => `<tr>
+                    <td data-label="Nome"><strong>${esc(r.nome)}</strong></td>
+                    <td data-label="Origem">${esc(r.origem)}</td>
+                    <td data-label="Áreas">${areasResumo(r.areas)}</td>
+                    <td data-label="Authenticator"><span class="badge-status ${r.autenticador ? 'ok' : 'alerta'}">${r.autenticador ? 'Ativo' : 'Não cadastrado'}</span></td>
+                    <td><div class="acoes">
+                        <button type="button" class="btn-secundario" data-acao="editar" data-chave="${esc(r.chave)}">Editar</button>
+                        <button type="button" class="btn-secundario" data-acao="qr" data-chave="${esc(r.chave)}">${r.autenticador ? 'Recadastrar' : 'Cadastrar'} celular</button>
+                        <button type="button" class="btn-secundario" data-acao="remover" data-chave="${esc(r.chave)}">Remover</button>
+                    </div></td></tr>`).join('') : '<tr><td colspan="5">Nenhum responsável encontrado.</td></tr>';
+        }
+        $('buscaResponsavel').addEventListener('input', desenharResponsaveis);
+
         async function carregar() {
             try {
                 const [lista, historico] = await Promise.all([api('/responsaveis'), api('/admin/autorizacoes', null, true)]);
@@ -128,16 +145,7 @@
                 autorizacoes = historico.autorizacoes;
                 const areas = [...new Set(lista.flatMap(r => r.areas))].sort();
                 $('areasExistentes').innerHTML = areas.map(a => `<label><input type="checkbox" name="area" value="${esc(a)}"> ${esc(a)}</label>`).join('');
-                $('listaResponsaveis').innerHTML = lista.map(r => `<tr>
-                    <td data-label="Nome"><strong>${esc(r.nome)}</strong></td>
-                    <td data-label="Origem">${esc(r.origem)}</td>
-                    <td data-label="Áreas">${areasResumo(r.areas)}</td>
-                    <td data-label="Authenticator"><span class="badge-status ${r.autenticador ? 'ok' : 'alerta'}">${r.autenticador ? 'Ativo' : 'Não cadastrado'}</span></td>
-                    <td class="acoes">
-                        <button type="button" class="btn-secundario" data-acao="editar" data-chave="${esc(r.chave)}">Editar</button>
-                        <button type="button" class="btn-secundario" data-acao="qr" data-chave="${esc(r.chave)}">${r.autenticador ? 'Recadastrar' : 'Cadastrar'} celular</button>
-                        <button type="button" class="btn-secundario" data-acao="remover" data-chave="${esc(r.chave)}">Remover</button>
-                    </td></tr>`).join('');
+                desenharResponsaveis();
                 $('listaAutorizacoes').innerHTML = autorizacoes.length ? autorizacoes.map(a => `<tr>
                     <td data-label="Criada em">${dataHoraBR(a.criado_em)}</td>
                     <td data-label="Quem autorizou">${esc(a.responsavel)}</td>

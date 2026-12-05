@@ -43,20 +43,6 @@
             <div class="stat-card"><span>Última atualização</span><strong id="statsResponsaveisAtualizacao">--</strong></div>
         </section>
 
-        <section class="painel" aria-labelledby="tituloTemporarios">
-            <div class="painel-topo">
-                <div><h2 id="tituloTemporarios">Responsáveis temporários</h2><p>Autorizados pelo responsável da área, com código do Authenticator.</p></div>
-                <button type="button" class="btn-primario" id="btnNovoTemporario">Adicionar responsável temporário</button>
-            </div>
-            <p id="avisoLista" class="aviso" role="status" hidden></p>
-            <div class="tabela-temp">
-                <table>
-                    <thead><tr><th>Temporário</th><th>Área</th><th>Autorizado por</th><th>Período</th><th>Situação</th><th></th></tr></thead>
-                    <tbody id="tabela-temporarios"><tr><td colspan="6">Carregando...</td></tr></tbody>
-                </table>
-            </div>
-        </section>
-
         <div class="filtros">
             <div>
                 <label>Buscar por nome</label>
@@ -87,6 +73,20 @@
         </div>
 
         
+
+        <section class="painel" aria-labelledby="tituloTemporarios">
+            <div class="painel-topo">
+                <div><h2 id="tituloTemporarios">Responsáveis temporários</h2><p>Autorizados pelo responsável da área, com código do Authenticator.</p></div>
+                <button type="button" class="btn-primario" id="btnNovoTemporario">Adicionar responsável temporário</button>
+            </div>
+            <p id="avisoLista" class="aviso" role="status" hidden></p>
+            <div class="tabela-temp">
+                <table>
+                    <thead><tr><th>Temporário</th><th>Área</th><th>Autorizado por</th><th>Período</th><th>Situação</th><th></th></tr></thead>
+                    <tbody id="tabela-temporarios"><tr><td colspan="6">Carregando...</td></tr></tbody>
+                </table>
+            </div>
+        </section>
 
         <dialog id="modalTemporario" class="janela">
             <h2>Adicionar responsável temporário</h2>

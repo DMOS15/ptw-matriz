@@ -71,12 +71,6 @@
             </div>
 
             <div class="admin-upload-grid">
-                <article class="admin-upload-card admin-card-green">
-                    <span class="admin-card-label">Atualização individual</span>
-                    <h3>Treinamentos PTW</h3>
-                    <p>Atualiza o arquivo <strong>solicitantes.json</strong>.</p>
-                    <button onclick="abrirModalUpload('treinamentos')" class="btn-atualizar">Selecionar XLSX <span aria-hidden="true">→</span></button>
-                </article>
                 <article class="admin-upload-card admin-card-copper">
                     <span class="admin-card-label">Atualização integrada</span>
                     <h3>Responsáveis e Supervisores</h3>
@@ -96,7 +90,6 @@
                 </div>
                 <p class="backup-warning">Recomendamos baixar os arquivos atuais antes de realizar alterações.</p>
                 <div class="backup-groups">
-                    <div class="backup-group"><strong>Solicitantes</strong><a href="dados/solicitantes.json" download="solicitantes.json">Baixar JSON</a><button type="button" onclick="baixarXlsx('solicitantes', 'Solicitantes_PTW.xlsx')">Baixar último XLSX enviado</button><small id="uploadInfoTreinamentos">Nenhum upload registrado.</small></div>
                     <div class="backup-group"><strong>Responsáveis e Supervisores</strong><a href="dados/responsaveis.json" download="responsaveis.json">Baixar JSON atual</a><a href="dados/supervisores_altura.json" download="supervisores_altura.json">Baixar supervisores JSON</a><button type="button" onclick="baixarXlsx('matriz', 'Responsaveis_Supervisores.xlsx')">Baixar último XLSX enviado</button><small id="uploadInfoMatriz">Nenhum upload registrado.</small></div>
                 </div>
             </section>
@@ -113,6 +106,10 @@
                     <label>Nova área (separe por ponto e vírgula) <input type="text" name="novaArea"></label>
                     <div class="janela-botoes"><button type="submit" class="btn-primario">Salvar responsável</button><button type="reset" class="btn-secundario">Limpar</button></div>
                 </form>
+                <div class="formulario busca-admin">
+                    <label>Pesquisar responsável <input type="search" id="buscaResponsavel" placeholder="Digite o nome ou a área" autocomplete="off"></label>
+                    <small id="contadorBusca" aria-live="polite"></small>
+                </div>
                 <div class="tabela-container"><table><thead><tr><th>Nome</th><th>Origem</th><th>Áreas</th><th>Authenticator</th><th>Ações</th></tr></thead><tbody id="listaResponsaveis"></tbody></table></div>
             </section>
 

@@ -66,3 +66,21 @@ dialog.janela h2 { margin-top: 0; }
 .tabela-temp th { background: #3F3A31; color: #fff6e9; text-align: left; padding: 12px; }
 .tabela-temp td { padding: 12px; border-bottom: 1px solid #E8DDCB; font-size: 14px; }
 .container > header .status-pill.servidor-online, .container > header #status-servidor { background: #FCF9F4; color: #33502f; }
+
+/* Rodapé das páginas internas e da home: nada colado nas bordas nem sob o botão de topo */
+.container > footer:not(.corporate-footer) { box-sizing: border-box; width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 22px; margin: 40px 0 0; padding: 28px max(24px, calc((100% - 1180px) / 2)) 84px; background: #3F3A31; border: 0; border-top: 4px solid #CC902D; border-radius: 0; color: #f3e8d4; }
+.container > footer:not(.corporate-footer) .footer-left { display: grid; gap: 16px; flex: 1 1 420px; min-width: 0; color: #f3e8d4; }
+.container > footer:not(.corporate-footer) .footer-system-brand, .container > footer:not(.corporate-footer) .footer-system-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.container > footer:not(.corporate-footer) .footer-system-brand strong, .container > footer:not(.corporate-footer) .footer-system-meta strong { color: #fff; }
+.container > footer:not(.corporate-footer) .footer-system-brand span, .container > footer:not(.corporate-footer) .footer-system-meta span { color: #e6d6b8; }
+.container > footer:not(.corporate-footer) .footer-ptw-logo, .container > footer:not(.corporate-footer) .logo-footer { box-sizing: content-box; background: #FCF9F4; border-radius: 8px; padding: 6px 10px; max-width: 150px; }
+.container > footer:not(.corporate-footer) .footer-system-meta #status-servidor { padding: 4px 10px; border-radius: 999px; background: #FCF9F4; color: #33502f; }
+.container > footer:not(.corporate-footer) .footer-right { display: flex; flex-wrap: wrap; gap: 10px; flex: 0 1 auto; width: auto; }
+.container > footer:not(.corporate-footer) .footer-right > * { flex: 0 0 auto; margin: 0; padding: 10px 16px; background: transparent; border: 1px solid rgba(255, 246, 233, .5); border-radius: 8px; color: #fff6e9; text-decoration: none; }
+.container > .corporate-footer { padding: 28px max(24px, calc((100% - 1180px) / 2)) 84px; }
+.container > header .brand-secondary, .container > header .brand-primary { flex-wrap: wrap; max-width: 100%; }
+.container > header .brand-secondary img { max-width: 100%; }
+.admin-upload-grid { grid-template-columns: 1fr; }
+.busca-admin { margin: 18px 0 12px; }
+.busca-admin small { color: #8C7454; }
+.formulario + .busca-admin { margin-top: 22px; }

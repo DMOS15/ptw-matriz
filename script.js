@@ -144,8 +144,10 @@ async function obterUltimaAtualizacao() {
 }
 
 async function atualizarData() {
-    const data = await obterUltimaAtualizacao();
-    const valor = data ? formatarDataBrasilia(data) : 'Sem registro';
+    // A data mostrada é a dos dados ao vivo do SHECard; sem o portal, a do último upload
+    const portal = await obterPTWDoPortal();
+    const data = portal?.atualizadoEm ? null : await obterUltimaAtualizacao();
+    const valor = portal?.atualizadoEm || (data ? formatarDataBrasilia(data) : 'Sem registro');
 
     const el = document.getElementById('data-atualizacao');
     if (el) el.textContent = valor;
@@ -599,21 +601,18 @@ let arquivoSelecionado = null;
 let tipoUpload = '';
 
 const nomesArquivos = {
-    'treinamentos': 'Treinamentos obrigatórios (SHE-QUALID).xlsx',
     'responsaveis': 'SHE 10 - B Work Permit Systems-Responsibility.xlsx',
     'supervisores': 'SHE 10 - B Work Permit Systems-Responsibility.xlsx',
     'matriz': 'SHE 10 - B Work Permit Systems-Responsibility.xlsx'
 };
 
 const descricoes = {
-    'treinamentos': 'Selecione o arquivo Excel de treinamentos para atualizar a lista de Solicitantes:',
     'responsaveis': 'Selecione o arquivo Excel com a aba "RESPONSAVEIS DE AREA" para atualizar os responsáveis:',
     'supervisores': 'Selecione o arquivo Excel com as abas de supervisores para atualizar a lista:',
     'matriz': 'Selecione o arquivo Excel completo com todas as abas de responsáveis e supervisores:'
 };
 
 const titulos = {
-    'treinamentos': '📤 Upload Treinamentos (Solicitantes)',
     'responsaveis': '📤 Upload Responsáveis por Área',
     'supervisores': '📤 Upload Supervisores',
     'matriz': '📤 Upload Matriz Completa'
@@ -755,12 +754,11 @@ function enviarArquivo() {
     formData.append('usuario', nomeUsuario);
     
     const rotas = {
-        'treinamentos': '/api/upload_treinamentos',
         'responsaveis': '/api/upload_responsaveis',
         'supervisores': '/api/upload_supervisores',
         'matriz': '/api/upload_matriz'
     };
-    const rota = (rotas[tipoUpload] || '/api/upload_treinamentos').replace(/^\/api/, '');
+    const rota = (rotas[tipoUpload] || '/api/upload_matriz').replace(/^\/api/, '');
     
     verificarServidor().then(servidorOnline => {
         if (!servidorOnline) {
@@ -922,7 +920,6 @@ async function carregarUploadsAtuais() {
             if (!elemento || !item) return;
             elemento.textContent = `Último arquivo: ${item.arquivo} | Enviado em: ${item.data} ${item.hora} | Tamanho: ${formatarTamanhoUpload(item.tamanho)}`;
         };
-        preencher('uploadInfoTreinamentos', dados.treinamentos);
         preencher('uploadInfoMatriz', dados.matriz || dados.responsaveis || dados.supervisores);
     } catch (erro) {
         console.error('[PTW] Não foi possível carregar metadados dos uploads:', erro);
