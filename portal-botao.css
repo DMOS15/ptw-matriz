@@ -1,0 +1,6 @@
+#portal-geral-btn{position:fixed;left:16px;bottom:16px;z-index:2147483000;display:inline-flex;align-items:center;gap:10px;padding:12px 20px 12px 14px;border-radius:999px;color:#fff!important;text-decoration:none!important;font:700 15px/1.1 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;letter-spacing:.2px;background:linear-gradient(120deg,var(--pg-c1,#F97316),var(--pg-c2,#DC2626));border:2px solid rgba(255,255,255,.85);box-shadow:0 6px 18px rgba(0,0,0,.35),0 0 0 3px rgba(0,0,0,.12);transition:transform .15s ease,box-shadow .15s ease;-webkit-tap-highlight-color:transparent}
+#portal-geral-btn:hover,#portal-geral-btn:focus-visible{transform:translateY(-2px) scale(1.04);box-shadow:0 10px 24px rgba(0,0,0,.45),0 0 0 3px rgba(255,255,255,.4);outline:none}
+#portal-geral-btn svg{width:22px;height:22px;flex:0 0 auto;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35))}
+#portal-geral-btn .pg-txt{text-shadow:0 1px 2px rgba(0,0,0,.4);white-space:nowrap}
+@media (max-width:520px){#portal-geral-btn{left:10px;bottom:10px;padding:10px 16px 10px 12px;font-size:13px}#portal-geral-btn svg{width:19px;height:19px}}
+@media print{#portal-geral-btn{display:none!important}}
